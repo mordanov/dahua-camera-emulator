@@ -30,7 +30,7 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "ASYNC", "S", "R
 ignore = ["B008"]  # FastAPI Depends() in argument defaults
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]
+"tests/**" = ["S101", "S105", "S106", "S107"]
 "migrations/**" = ["N999"]
 
 [tool.ruff.lint.isort]
