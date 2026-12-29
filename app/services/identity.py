@@ -21,7 +21,9 @@ def rtsp_url(s: Settings, subtype: int, *, with_auth: bool = False) -> str:
         raise ValueError("subtype must be 0 (main) or 1 (sub)")
     auth = ""
     if with_auth:
-        auth = f"{quote(s.camera_username, safe='')}:{quote(s.camera_password.get_secret_value(), safe='')}@"
+        user = quote(s.camera_username, safe="")
+        password = quote(s.camera_password.get_secret_value(), safe="")
+        auth = f"{user}:{password}@"
     return f"rtsp://{auth}{advertised_ip(s)}:{s.rtsp_port}{RTSP_PATH.format(subtype=subtype)}"
 
 
