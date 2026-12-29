@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from starlette.middleware.base import RequestResponseEndpoint
 
-from app.api import health
+from app.api import dahua, health
 from app.config import get_settings
 from app.errors import register_error_handlers
 from app.logging import configure_logging, get_logger, request_id_var
@@ -26,6 +26,8 @@ def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
     app = FastAPI(title="dahua-camera-emulator", lifespan=lifespan)
+    app.state.settings = settings
+    app.state.snapshot = settings.image_path.read_bytes()  # read once at startup
 
     @app.middleware("http")
     async def request_id_middleware(
@@ -43,4 +45,5 @@ def create_app() -> FastAPI:
 
     register_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(dahua.router)
     return app
