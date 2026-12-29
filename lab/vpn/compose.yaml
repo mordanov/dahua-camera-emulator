@@ -1,0 +1,125 @@
+# VPN lab: cameras 192.168.60.0/24 behind a gateway; routed IPsec IKEv2 to a peer; Frigate stand-in
+# on 10.20.0.0/24. Cameras are NOT attached to the Frigate network; only the tunnel connects them.
+# Cannot run together with compose/local.yaml (both use 10.20.0.0/24). Use lab/vpn/up.sh.
+name: dahua-vpn-lab
+
+x-camera: &camera
+  image: dahua-camera-emulator:local
+  init: true
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  sysctls: {net.ipv4.ip_unprivileged_port_start: "0"}
+  mem_limit: 768m
+  environment: {NETWORK_MODE: vpn}
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1/health/ready', timeout=3)"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 20s
+
+# One-shot: adds the route back to the Frigate network via the gateway inside the camera's network
+# namespace. Only this container has NET_ADMIN; the camera keeps cap_drop ALL.
+x-route: &route
+  image: dahua-vpn-lab:local
+  network_mode: none  # overridden per service
+  cap_add: [NET_ADMIN]
+  entrypoint: ["ip", "route", "replace", "10.20.0.0/24", "via", "192.168.60.1"]
+  restart: "no"
+
+x-node: &node
+  image: dahua-vpn-lab:local
+  build: {context: .}
+  restart: unless-stopped
+  cap_add: [NET_ADMIN]
+  sysctls:
+    net.ipv4.ip_forward: "1"
+    net.ipv4.conf.all.rp_filter: "0"
+    net.ipv4.conf.default.rp_filter: "0"
+  environment: &node-env
+    PSK: ${VPN_LAB_PSK:?run lab/vpn/up.sh}
+    LOCAL_ID: gw.lab
+    REMOTE_ID: peer.lab
+
+services:
+  gw:
+    <<: *node
+    hostname: gw
+    environment:
+      <<: *node-env
+      LOCAL_ID: gw.lab
+      REMOTE_ID: peer.lab
+      LOCAL_ADDR: 172.31.60.2
+      REMOTE_ADDR: 172.31.60.3
+      LOCAL_TS: 192.168.60.0/24
+      REMOTE_TS: 10.20.0.0/24
+      START_ACTION: start
+    networks:
+      cam: {ipv4_address: 192.168.60.1}
+      wan: {ipv4_address: 172.31.60.2}
+
+  peer:
+    <<: *node
+    hostname: peer
+    environment:
+      <<: *node-env
+      LOCAL_ID: peer.lab
+      REMOTE_ID: gw.lab
+      LOCAL_ADDR: 172.31.60.3
+      REMOTE_ADDR: 172.31.60.2
+      LOCAL_TS: 10.20.0.0/24
+      REMOTE_TS: 192.168.60.0/24
+      START_ACTION: none
+    networks:
+      wan: {ipv4_address: 172.31.60.3}
+      frigate: {ipv4_address: 10.20.0.2}
+
+  # Stand-in for Frigate: a client on 10.20.0.10 that reaches the cameras only through the tunnel.
+  frigate-sim:
+    image: bluenviron/mediamtx:1.23.0-ffmpeg
+    hostname: frigate-sim
+    cap_add: [NET_ADMIN]
+    entrypoint: ["sh", "-c", "ip route replace 192.168.60.0/24 via 10.20.0.2 && exec sleep infinity"]
+    networks:
+      frigate: {ipv4_address: 10.20.0.10}
+
+  camera-01: &cam01
+    <<: *camera
+    hostname: camera-01
+    env_file: ../../compose/env/camera-01.env
+    volumes: ["../../images/camera-01.jpg:/images/camera-01.jpg:ro"]
+    networks: {cam: {ipv4_address: 192.168.60.101}}
+  camera-02:
+    <<: *camera
+    hostname: camera-02
+    env_file: ../../compose/env/camera-02.env
+    volumes: ["../../images/camera-02.jpg:/images/camera-02.jpg:ro"]
+    networks: {cam: {ipv4_address: 192.168.60.102}}
+  camera-03:
+    <<: *camera
+    hostname: camera-03
+    env_file: ../../compose/env/camera-03.env
+    volumes: ["../../images/camera-03.jpg:/images/camera-03.jpg:ro"]
+    networks: {cam: {ipv4_address: 192.168.60.103}}
+  camera-04:
+    <<: *camera
+    hostname: camera-04
+    env_file: ../../compose/env/camera-04.env
+    volumes: ["../../images/camera-04.jpg:/images/camera-04.jpg:ro"]
+    networks: {cam: {ipv4_address: 192.168.60.104}}
+
+  route-01: {<<: *route, network_mode: "service:camera-01", depends_on: {camera-01: {condition: service_started}}}
+  route-02: {<<: *route, network_mode: "service:camera-02", depends_on: {camera-02: {condition: service_started}}}
+  route-03: {<<: *route, network_mode: "service:camera-03", depends_on: {camera-03: {condition: service_started}}}
+  route-04: {<<: *route, network_mode: "service:camera-04", depends_on: {camera-04: {condition: service_started}}}
+
+networks:
+  cam:
+    ipam: {config: [{subnet: 192.168.60.0/24, gateway: 192.168.60.254}]}
+  wan:
+    ipam: {config: [{subnet: 172.31.60.0/24, gateway: 172.31.60.254}]}
+  frigate:
+    ipam: {config: [{subnet: 10.20.0.0/24, gateway: 10.20.0.254}]}

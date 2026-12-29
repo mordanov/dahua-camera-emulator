@@ -29,3 +29,4 @@ build/
 
 # Real per-camera env files (contain passwords)
 compose/env/*.env
+lab/vpn/.env
