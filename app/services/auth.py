@@ -7,11 +7,14 @@ import hmac
 import os
 import re
 import time
+from xml.etree.ElementTree import Element
 
 from app.config import Settings
 
 _NONCE_TTL = 300
 _KEY = os.urandom(32)  # per process; nonces die with the container
+_WSSE = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
+_WSU = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
 _PARAM = re.compile(r'(\w+)=(?:"([^"]*)"|([^\s,]+))')
 
 
@@ -79,3 +82,26 @@ def check_authorization(header: str | None, method: str, uri: str, s: Settings) 
     if scheme.lower() == "digest" and s.http_auth == "digest":
         return _check_digest(value, method, uri, s)
     return False
+
+
+def check_wsse(root: "Element", s: Settings) -> bool:
+    """WS-Security UsernameToken with PasswordDigest = b64(sha1(nonce + created + password))."""
+    ns = {"wsse": _WSSE, "wsu": _WSU}
+    token = root.find(".//wsse:UsernameToken", ns)
+    if token is None:
+        return False
+    user = token.findtext("wsse:Username", default="", namespaces=ns)
+    pw = token.find("wsse:Password", ns)
+    nonce = token.findtext("wsse:Nonce", default="", namespaces=ns)
+    created = token.findtext("wsu:Created", default="", namespaces=ns)
+    if pw is None or not _same(user, s.camera_username):
+        return False
+    secret = s.camera_password.get_secret_value()
+    if pw.get("Type", "").endswith("#PasswordText"):
+        return _same(pw.text or "", secret)
+    try:
+        raw = base64.b64decode(nonce, validate=True)
+    except binascii.Error:
+        return False
+    sha = hashlib.sha1(raw + created.encode() + secret.encode(), usedforsecurity=False)
+    return _same(pw.text or "", base64.b64encode(sha.digest()).decode())

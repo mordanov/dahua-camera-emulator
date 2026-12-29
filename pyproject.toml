@@ -7,6 +7,7 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic-settings>=2.7",
+    "defusedxml>=0.7.1",
 ]
 
 [dependency-groups]
@@ -19,6 +20,7 @@ dev = [
     "mypy>=1.13",
     "pre-commit>=4.0",
     "pip-audit>=2.7",
+    "types-defusedxml>=0.7.0.20261226",
 ]
 
 # ruff infers target-version from requires-python, so it is omitted on purpose.

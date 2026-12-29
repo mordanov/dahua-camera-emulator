@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from starlette.middleware.base import RequestResponseEndpoint
 
-from app.api import dahua, health
+from app.api import dahua, health, onvif
 from app.config import get_settings
 from app.errors import register_error_handlers
 from app.logging import configure_logging, get_logger, request_id_var
@@ -46,4 +46,5 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(dahua.router)
+    app.include_router(onvif.router)
     return app
