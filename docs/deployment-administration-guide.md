@@ -246,7 +246,9 @@ The file `frigate/config.example.yaml` has four cameras for Frigate 0.18.3. The 
 2. Set `FRIGATE_RTSP_USER=admin` and `FRIGATE_RTSP_PASSWORD` for Frigate.
 3. Copy the cameras section into the Frigate configuration.
 
-The configuration is not validated against the Frigate 0.18.3 schema. The test host had too little free disk space to pull the Frigate image. To validate, pull `ghcr.io/blakeblackshear/frigate:0.18.3` on a host with enough space and run the Frigate configuration check from that image against the file. Then record the result in the decision log.
+The configuration parser of Frigate 0.18.3 accepts the file. It parses four cameras with the roles `record` and `detect`. To repeat the check, pull `ghcr.io/blakeblackshear/frigate:0.18.3`. Then run `FrigateConfig.parse_yaml` from `/opt/frigate` inside the image on the file, with the variables `FRIGATE_RTSP_USER` and `FRIGATE_RTSP_PASSWORD` set. The image needs about 5 GB of disk space.
+
+This check proves the schema only. No test has run Frigate against the cameras yet.
 
 The video is static. Motion events do not occur. See the extension plan in `05-motion-testing-extension.md` for later work.
 

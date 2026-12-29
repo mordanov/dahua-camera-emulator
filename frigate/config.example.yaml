@@ -1,5 +1,7 @@
 # Frigate 0.18.3 example for the four emulated cameras (Local mode, Frigate at 10.20.0.10).
-# STATUS: NOT validated against the Frigate 0.18.3 schema yet - see docs/frigate-integration.md.
+# STATUS: accepted by FrigateConfig.parse_yaml of the image ghcr.io/blakeblackshear/frigate:0.18.3
+# (2026-12-29, four cameras, roles record/detect). Config parsing only: Frigate was not run against
+# the cameras. See docs/deployment-administration-guide.md, section Frigate integration.
 # Mirrors docs/02-frigate-deployment-claude-code.md section 6.1; only the addresses differ
 # (emulator 10.20.0.101-104 instead of production 192.168.50.101-104) and the RTSP user is
 # a variable. Credentials come from Frigate environment variables, never from this file.

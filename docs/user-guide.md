@@ -73,7 +73,7 @@ Prerequisites:
 
 The example uses the main stream for recording and the substream for detect and motion. Frigate does not need ONVIF to read RTSP. The example does not configure ONVIF.
 
-NOTE: The example is not yet validated against the Frigate 0.18.3 configuration schema. The deployment guide explains the validation command.
+NOTE: The configuration parser of Frigate 0.18.3 accepts the example. No test has run Frigate against the cameras yet. The deployment guide has the validation command.
 
 ### Call ONVIF and CGI
 
