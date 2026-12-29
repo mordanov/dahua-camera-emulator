@@ -1,14 +1,21 @@
-"""Liveness has no dependencies. Readiness checks the database when it is enabled (D-22)."""
+"""Liveness has no dependencies. Readiness: camera online and every child process running."""
+
+import asyncio
 
 from fastapi import APIRouter, Response, status
+
+from app.config import get_settings
+from app.services import status as child_status
 
 router = APIRouter(tags=["health"])
 
 
 async def dependencies_ok() -> bool:
-    checks: list[bool] = []
-
-    return all(checks)
+    s = get_settings()
+    running = await asyncio.to_thread(
+        child_status.all_running, s.status_file, rtsp_enabled=s.rtsp_enabled
+    )
+    return s.camera_online and running
 
 
 @router.get("/health/live")

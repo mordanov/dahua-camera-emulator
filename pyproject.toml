@@ -33,6 +33,7 @@ ignore = ["B008"]  # FastAPI Depends() in argument defaults
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "S107"]
+"tests/stack/**" = ["E501", "S603", "S607", "S108"]  # shell-out helpers
 "migrations/**" = ["N999"]
 
 [tool.ruff.lint.isort]
@@ -47,10 +48,12 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "--strict-markers --cov=app --cov-report=term-missing"
+addopts = "--strict-markers --cov=app --cov-report=term-missing -m 'not stack and not vpn'"
 markers = [
     "unit: fast tests with no external services",
-    "integration: tests that use the ASGI app or a real PostgreSQL",
+    "integration: tests that use the ASGI app",
+    "stack: needs Docker and the running local compose stack (run with -m stack)",
+    "vpn: needs the VPN lab (VPN_LAB=1, run with -m vpn)",
 ]
 
 [tool.coverage.run]

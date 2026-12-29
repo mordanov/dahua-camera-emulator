@@ -16,12 +16,16 @@ def md5(text: str) -> str:
 
 
 def digest_header(
-    s: Settings, uri: str, password: str = "test-pass", nonce: str | None = None
+    s: Settings,
+    uri: str,
+    password: str = "test-pass",
+    nonce: str | None = None,
+    method: str = "GET",
 ) -> str:
     challenge = auth.challenge(s)
     nonce = nonce or re.search(r'nonce="([^"]+)"', challenge).group(1)  # type: ignore[union-attr]
     ha1 = md5(f"admin:{auth.realm(s)}:{password}")
-    ha2 = md5(f"GET:{uri}")
+    ha2 = md5(f"{method}:{uri}")
     nc, cnonce = "00000001", "abc"
     resp = md5(f"{ha1}:{nonce}:{nc}:{cnonce}:auth:{ha2}")
     return (

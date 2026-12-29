@@ -1,0 +1,62 @@
+# Local mode: four cameras on one Docker bridge, 10.20.0.0/24 (Frigate, if any, is 10.20.0.10).
+# Run from the repository root:  docker compose -f compose/local.yaml up -d --build
+# First run: scripts/init-env.sh creates the per-camera env files with random passwords.
+name: dahua-emulator
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+x-camera: &camera
+  image: dahua-camera-emulator:local
+  build: {context: ..}
+  init: true
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  sysctls:
+    net.ipv4.ip_unprivileged_port_start: "0"  # uid 10001 binds 80 and 554 without capabilities
+  mem_limit: 768m
+  logging: *logging
+  environment:
+    NETWORK_MODE: local
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1/health/ready', timeout=3)"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 20s
+
+services:
+  camera-01:
+    <<: *camera
+    hostname: camera-01
+    env_file: env/camera-01.env
+    volumes: ["../images/camera-01.jpg:/images/camera-01.jpg:ro"]
+    networks: {cctv: {ipv4_address: 10.20.0.101}}
+  camera-02:
+    <<: *camera
+    hostname: camera-02
+    env_file: env/camera-02.env
+    volumes: ["../images/camera-02.jpg:/images/camera-02.jpg:ro"]
+    networks: {cctv: {ipv4_address: 10.20.0.102}}
+  camera-03:
+    <<: *camera
+    hostname: camera-03
+    env_file: env/camera-03.env
+    volumes: ["../images/camera-03.jpg:/images/camera-03.jpg:ro"]
+    networks: {cctv: {ipv4_address: 10.20.0.103}}
+  camera-04:
+    <<: *camera
+    hostname: camera-04
+    env_file: env/camera-04.env
+    volumes: ["../images/camera-04.jpg:/images/camera-04.jpg:ro"]
+    networks: {cctv: {ipv4_address: 10.20.0.104}}
+
+networks:
+  cctv:
+    name: ${EMULATOR_NETWORK:-cctv-emulator}
+    ipam:
+      config: [{subnet: 10.20.0.0/24}]

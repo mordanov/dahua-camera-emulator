@@ -75,6 +75,7 @@ class Settings(BaseSettings):
     rtsp_disconnect_interval: int = Field(default=0, ge=0)
     rtsp_disconnect_duration: int = Field(default=0, ge=0)
     camera_timezone: str = "Europe/Moscow"
+    status_file: Path | None = None  # set by the container; the supervisor writes it
 
     @field_validator("camera_mac")
     @classmethod

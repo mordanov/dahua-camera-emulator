@@ -8,14 +8,19 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY app ./app
 
 FROM python:3.12-slim AS runtime
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH="/app/.venv/bin:$PATH"
-RUN groupadd --gid 10001 app \
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH="/app/.venv/bin:$PATH" STATUS_FILE=/tmp/status.json
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 app \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app
+# Pinned MediaMTX release; the upstream image holds one static binary at /mediamtx.
+COPY --from=bluenviron/mediamtx:1.23.0 /mediamtx /usr/local/bin/mediamtx
 WORKDIR /app
 COPY --from=builder --chown=10001:10001 /app /app
 USER 10001:10001
-EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
-# No migrations here: run the one-shot migrate service instead (D-19).
-CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+EXPOSE 80 554
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["python", "-c", "import os,urllib.request as u; u.urlopen('http://127.0.0.1:%s/health/ready' % os.environ.get('HTTP_PORT', '80'), timeout=3)"]
+# One container per camera: the supervisor runs MediaMTX, FFmpeg, the RTSP proxy and the API.
+CMD ["python", "-m", "app.supervisor"]

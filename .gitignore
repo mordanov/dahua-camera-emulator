@@ -26,3 +26,6 @@ build/
 .idea/
 .vscode/
 .DS_Store
+
+# Real per-camera env files (contain passwords)
+compose/env/*.env
