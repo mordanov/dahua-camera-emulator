@@ -1,22 +1,38 @@
 # dahua-camera-emulator
 
-Dahua IPC-HFW2441S-S camera emulator (RTSP, ONVIF, CGI) for Frigate integration tests
+Four emulated Dahua IPC-HFW2441S-S cameras for integration tests of Frigate. Each camera offers an RTSP main stream and substream, a small ONVIF subset, a small Dahua CGI subset and a JPEG snapshot. The video is one static JPEG per camera.
 
-FastAPI service. Start with `./scripts/check.sh` to run all checks.
+It is a test utility, not an NVR, and it is not ONVIF certified. Specification: [docs/03-dahua-camera-emulator-claude-code-prompt.md](docs/03-dahua-camera-emulator-claude-code-prompt.md).
 
-## Quick start
+## Quick start (Local mode)
 
 ```bash
-cp .env.example .env        # fill in the values
-uv sync                     # install dependencies
-uv run uvicorn app.main:create_app --factory --reload
+scripts/init-env.sh                                    # per-camera env files, one random password
+docker compose -f compose/local.yaml up -d --build     # cameras at 10.20.0.101-104
+docker compose -f compose/local.yaml ps                # wait for "healthy"
+docker compose -f compose/local.yaml down              # stop
 ```
 
-Docker: `docker compose up --build` (the override file publishes port 8000 on localhost).
+Streams: `rtsp://admin:PASSWORD@10.20.0.101:554/cam/realmonitor?channel=1&subtype=0` (main) and `subtype=1` (sub). Use TCP.
 
-## Documentation
+## Where to read
 
-- `docs/user-guide.md` - how to use the application
-- `docs/deployment-administration-guide.md` - how to deploy and operate it
-- `docs/contribution-guide.md` - how to change it
-- `CLAUDE.md` - rules for AI assistants and developers
+| Topic | Document |
+|---|---|
+| Use the streams, ONVIF, CGI, Frigate | [User guide](docs/user-guide.md) |
+| Architecture, settings, Local mode, VPN mode, impairment, troubleshooting | [Deployment and administration guide](docs/deployment-administration-guide.md) |
+| Code structure and tests | [Contribution guide](docs/contribution-guide.md) |
+| Decisions | [Decision log](docs/decision-log.md) |
+| Design and plan | [docs/superpowers/](docs/superpowers/) |
+
+## Tests
+
+```bash
+./scripts/check.sh                                     # lint, types, unit and integration tests
+uv run pytest -m stack                                 # needs the Local mode stack
+lab/vpn/up.sh up && VPN_LAB=1 uv run pytest -m vpn     # needs the VPN lab
+```
+
+## Safety
+
+The project changes no production system and has no deploy job. Run it on a test host. Never write real passwords into Git: `compose/env/*.env` and `lab/vpn/.env` are ignored.

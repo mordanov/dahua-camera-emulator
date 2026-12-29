@@ -20,3 +20,10 @@ Approved terms for the three project documents. Use the term in the first column
 | environment variable | A named setting that is passed to the application process. | env var; config var |
 | health check | A test that shows if the application works. | ping; status probe |
 | pull request | A request to merge a branch into the main branch. | PR; merge request |
+| camera | One emulated Dahua IPC-HFW2441S-S. Each camera runs in its own container. | device; IP camera |
+| main stream | The high-resolution RTSP stream, `subtype=0`. Frigate records it. | primary stream; high stream |
+| substream | The low-resolution RTSP stream, `subtype=1`. Frigate uses it for detect and motion. | secondary stream; low stream |
+| Local mode | The setup where Frigate and the cameras share one Docker network, `10.20.0.0/24`. | direct mode |
+| VPN mode | The setup where the cameras sit behind a gateway and Frigate reaches them through an IPsec tunnel. | tunnel mode |
+| gateway | The container that routes the camera network `192.168.60.0/24` into the IPsec tunnel. | router; VPN box |
+| identity value | A value that the camera reports, such as the MAC address. It does not change the real network. | fake setting |

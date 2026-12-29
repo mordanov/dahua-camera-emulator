@@ -1,261 +1,257 @@
 # dahua-camera-emulator deployment and administration guide
 
-Purpose: This guide explains how an administrator installs, deploys, operates, backs up and recovers dahua-camera-emulator.
+Purpose: This guide explains how an administrator installs, runs, configures and troubleshoots the application in Local mode and in VPN mode.
 
 Prerequisites:
 
-- You have shell access to the server or to a local Docker host.
-- You know the secret values from the password manager of the owner.
+- You have Docker with the Compose plugin on a host that you control.
+- You know that the application changes no production system. Run it on a test host only.
 
 ## Architecture overview
 
-Dahua IPC-HFW2441S-S camera emulator (RTSP, ONVIF, CGI) for Frigate integration tests
+Each camera is one container from one image. A small supervisor process inside the container starts five parts and restarts any part that stops.
 
-The application runs as one container from one image. The image is built by the CI/CD pipeline and stored in GitHub Container Registry. The image tag is `sha-<full commit id>`.
+| Part | Job |
+|---|---|
+| MediaMTX | RTSP server on `127.0.0.1:8554`. It holds the streams `cam/main` and `cam/sub`. |
+| FFmpeg, two processes | Each process loops the JPEG image into an H.264 or H.265 stream and publishes it to MediaMTX. |
+| RTSP proxy | Listens on the public RTSP port. It checks the password and maps Dahua paths to MediaMTX paths. |
+| API | FastAPI on the HTTP port. It serves ONVIF, Dahua CGI, the snapshot and the health checks. |
+| Supervisor | Starts and restarts the other parts. It exits when the API stops, so Docker restarts the container. |
 
-Two deployment modes exist:
+The proxy exists because MediaMTX ignores the query string. The URLs `subtype=0` and `subtype=1` would reach the same stream. The proxy rewrites them to two separate paths. The decision log records the test result.
 
-- **Shared server mode.** The infrastructure repository `web-folders` runs the image. The pipeline changes only the image tag of this application.
-- **Standalone mode.** The application runs from its own `docker-compose.yml`.
+The proxy also checks the RTSP password with the same Digest code as the HTTP API. MediaMTX listens on the loopback address only and accepts TCP only. For this reason the cameras do not support UDP transport.
 
-Files for the shared server are in `deploy/web-folders/`.
+Identity values and real network are separate. The values `CAMERA_MAC`, `CAMERA_NETMASK` and `CAMERA_GATEWAY` only appear in ONVIF and CGI answers. They do not change the Docker network. Docker assigns the real addresses in the Compose file.
 
 ## System requirements
 
-- Docker Engine 24 or later with the Compose plugin.
-- 512 MB of free memory for the application container.
-- Outbound HTTPS access to Docker registries and, for a bot, to the Telegram API.
+- A Linux host with Docker Engine 24 or newer, or Docker on a Linux virtual machine.
+- About 2 CPU cores for four cameras at the default sizes. FFmpeg encodes eight streams.
+- About 3 GB of memory for four containers. Each container has a limit of 768 MB.
+- About 1 GB of free disk space for the image and the base images.
+- VPN mode needs a kernel with IPsec support (XFRM) and permission to add `NET_ADMIN` to two containers.
 
 ## Dependencies
 
-| Dependency | Version | Required |
-|---|---|---|
-| Python in the image | 3.12 | Yes, inside the image only |
-| PostgreSQL | 18 | Only when the project has a database |
-| Reverse proxy | shared `nginx` service | Only for a public web application |
+- Image `python:3.12-slim` with FFmpeg from the Debian package.
+- MediaMTX 1.23.0, copied from the image `bluenviron/mediamtx:1.23.0`.
+- Image `bluenviron/mediamtx:1.23.0-ffmpeg` as probe image for the stack tests and the VPN lab.
+- Image `alpine:3.20` with strongSwan for the VPN lab only.
 
 ## Installation
 
 Prerequisites:
 
-- You installed Docker and the Compose plugin.
-- You have the image tag or the source code.
+- Docker works on the host and you can pull public images.
+- You have the repository on the host.
 
-1. Copy `.env.example` to `.env`.
-2. Fill in every required value. See the Environment configuration section.
-3. Run `docker compose up -d --build`.
-4. Check the health with the commands in the Health checks section.
+1. Open a terminal in the repository.
+2. Run `scripts/init-env.sh`. It creates `compose/env/camera-01.env` to `camera-04.env` with one random password.
+3. Check which Docker host you use with `docker context show`.
+4. Run `docker compose -f compose/local.yaml up -d --build`.
+5. Wait about 30 seconds. Run `docker compose -f compose/local.yaml ps`.
+6. Check that all four services show `healthy`.
 
-For the shared server, follow `deploy/web-folders/README.md` instead.
+WARNING: Check the Docker host before you start. Never run the application on the production server. The application belongs on a test host.
+
+To stop the cameras, run `docker compose -f compose/local.yaml down`. The application has no volumes. Never add the option `-v` to a command on a shared host.
 
 ## Environment configuration
 
-`.env.example` lists each variable with a comment. The application reads variables only through its settings module.
+Each camera reads its own file `compose/env/camera-0N.env`. The file `.env.example` lists every name. The application rejects wrong values at start and names the field.
 
-| Variable | Purpose |
-|---|---|
-| `ENVIRONMENT` | `development`, `test` or `production`. |
-| `LOG_LEVEL` | Log detail. Default `INFO`. |
-| `SECRET_KEY` or `TELEGRAM_BOT_TOKEN` | Required secret. Depends on the application type. |
-| `ALLOWED_USER_IDS` | Bot only. Telegram user IDs. An empty value denies everyone. |
-| `DATABASE_URL` | Database only. Connection string. |
-| `POSTGRES_PASSWORD` | Database only. Password of the application role. |
+| Variable | Default | Meaning |
+|---|---|---|
+| `CAMERA_NAME`, `CAMERA_MODEL`, `CAMERA_SERIAL`, `CAMERA_FIRMWARE` | none, `IPC-HFW2441S-S`, none, `2.800.0000000.1` | Identity values in ONVIF and CGI. |
+| `CAMERA_IP_LOCAL`, `CAMERA_IP_VPN` | none | The address that ONVIF and CGI report in each mode. |
+| `CAMERA_NETMASK`, `CAMERA_GATEWAY`, `CAMERA_MAC` | `255.255.255.0`, none, none | Identity values only. They change no network. |
+| `NETWORK_MODE` | `local` | `local` or `vpn`. It selects the reported address. Compose sets it. |
+| `RTSP_PORT`, `HTTP_PORT` | 554, 80 | Ports inside the container. |
+| `CAMERA_USERNAME`, `CAMERA_PASSWORD` | none | The login. The password is required. |
+| `RTSP_AUTH` | `true` | Set `false` to switch RTSP passwords off. |
+| `HTTP_AUTH` | `digest` | `digest`, or `basic` as an explicit test mode. |
+| `MAIN_WIDTH`, `MAIN_HEIGHT`, `MAIN_FPS`, `MAIN_BITRATE`, `MAIN_CODEC` | 1920, 1080, 15, 2048, `h264` | Main stream. Size must be even. Bit rate in kbit/s. |
+| `SUB_WIDTH`, `SUB_HEIGHT`, `SUB_FPS`, `SUB_BITRATE`, `SUB_CODEC` | 640, 360, 5, 512, `h264` | Substream. |
+| `IMAGE_PATH`, `IMAGE_MODE` | none, `static` | The JPEG file. Only `static` exists. |
+| `RTSP_ENABLED`, `ONVIF_ENABLED`, `CGI_ENABLED` | `true` | Switch one interface off. A disabled ONVIF or CGI returns 404. |
+| `CAMERA_ONLINE` | `true` | With `false`, ONVIF and CGI return 503 and the health check fails. |
+| `RTSP_DISCONNECT_INTERVAL`, `RTSP_DISCONNECT_DURATION` | 0, 0 | Every interval seconds, RTSP drops all sessions for the duration seconds. 0 switches it off. |
+| `CAMERA_TIMEZONE` | `Europe/Moscow` | Time zone of the CGI time. |
+| `LOG_LEVEL` | `INFO` | Log level. |
 
-On the shared server, the infrastructure `.env` adds the prefix `DAHUA_CAMERA_EMULATOR_` to each name.
+After you change a file, run `docker compose -f compose/local.yaml up -d`. Compose recreates the changed camera.
 
 ## Secrets management
 
-WARNING: Never commit a secret. Rotate a leaked secret. Removing it from history is not enough.
-
-- Keep production secrets in the server `.env` file. Set its mode to `0600`.
-- Keep pipeline secrets in the GitHub `production` environment.
-- Compose refuses to start when a required secret is missing.
-- Generate a strong key with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+- The file `scripts/init-env.sh` creates one random password. The files `compose/env/*.env` are not in Git.
+- Find the password with `grep CAMERA_PASSWORD compose/env/camera-01.env`.
+- Give the password to Frigate as the environment variable `FRIGATE_RTSP_PASSWORD`. Never write it in `config.yml`.
+- The password is a `SecretStr` in the code. Logs replace it with `***`.
+- To change the password, delete the four files, run the script again and recreate the cameras.
 
 ## Database setup
 
-Not applicable when the project has no `DATABASE_URL` in `.env.example`: the application then stores no persistent data.
-
-When a database exists:
-
-Prerequisites:
-
-- The database server runs and is healthy.
-
-WARNING: The application role must not be a superuser. Never create tables by hand.
-
-1. Create one database and one role for this application. In standalone mode Compose does it on first start.
-2. Set the connection variables in `.env`.
-3. Run the one-shot migration service: `docker compose run --rm migrate`.
-4. Check that the service exits with code 0.
+Not applicable. The application has no database.
 
 ## Docker deployment
 
-Prerequisites:
+### Local mode
 
-- The image exists locally or in the registry.
+Local mode puts the cameras on one Docker network, `cctv-emulator`, with the range `10.20.0.0/24`.
 
-1. Pull the image: `docker compose pull`.
-2. Start the application: `docker compose up -d`.
-3. List the services: `docker compose ps`.
+| Name | Address |
+|---|---|
+| Frigate | `10.20.0.10` |
+| `camera-01` to `camera-04` | `10.20.0.101` to `10.20.0.104` |
 
-WARNING: Never run `docker compose down -v` or `docker volume prune`. They delete data.
+The compose file publishes no host ports. On a Linux host, the host reaches `10.20.0.101` directly. On macOS with Colima or Docker Desktop, the host cannot reach container addresses. Run a probe container on the network instead:
 
-The container runs as user ID 10001 with a read-only root file system.
+```bash
+docker run --rm --network cctv-emulator --entrypoint ffprobe bluenviron/mediamtx:1.23.0-ffmpeg \
+  -v error -rtsp_transport tcp "rtsp://admin:PASSWORD@10.20.0.101:554/cam/realmonitor?channel=1&subtype=0"
+```
+
+To connect an existing Frigate container, set `EMULATOR_NETWORK` to the name of its network, or attach Frigate to `cctv-emulator`. Check the network ranges first. A second network cannot use `10.20.0.0/24`.
+
+### VPN mode
+
+VPN mode is a separate lab in `lab/vpn/`. The cameras sit behind a gateway in `192.168.60.0/24`. Frigate sits in `10.20.0.0/24`. Only an IKEv2 IPsec tunnel with a pre-shared key connects the two networks.
+
+| Name | Address | Network |
+|---|---|---|
+| `gw` (gateway) | `192.168.60.1` and `172.31.60.2` | camera network and transit network |
+| `peer` (the VPS side) | `172.31.60.3` and `10.20.0.2` | transit network and Frigate network |
+| `frigate-sim` | `10.20.0.10` | Frigate network |
+| `camera-01` to `camera-04` | `192.168.60.101` to `192.168.60.104` | camera network |
+
+The cameras have no connection to the Frigate network. Docker isolates the bridge networks. For this reason traffic reaches the cameras only through the tunnel.
+
+Each camera needs a route back to `10.20.0.0/24` through the gateway. The cameras drop all capabilities. A one-shot container `route-0N` with `NET_ADMIN` joins the camera network namespace and adds the route. Only `gw`, `peer`, `frigate-sim` and the route containers hold `NET_ADMIN`.
+
+1. Stop the Local mode stack. Both modes use `10.20.0.0/24`.
+2. Run `lab/vpn/up.sh up`. The script creates `lab/vpn/.env` with a random pre-shared key.
+3. Wait 30 seconds. Run `docker compose -f lab/vpn/compose.yaml --env-file lab/vpn/.env ps`.
+4. Run `docker compose -f lab/vpn/compose.yaml --env-file lab/vpn/.env exec gw swanctl --list-sas`.
+5. Check for `ESTABLISHED` and `INSTALLED, TUNNEL`.
+
+To stop the lab, run `lab/vpn/up.sh down`.
+
+WARNING: If a camera container restarts, it loses its route. Run `lab/vpn/up.sh routes` to add the routes again.
+
+The lab does not touch the production strongSwan, UFW, Nginx or Docker networks of any server. Do not run it on a host that already uses `192.168.60.0/24`, `172.31.60.0/24` or `10.20.0.0/24`. To test against a real strongSwan host, copy the traffic selectors and proposals from `lab/vpn/swanctl.conf.tpl`. Those steps are manual and outside this repository.
+
+### Network impairment
+
+The script `lab/vpn/impair.sh` changes the WAN link between `gw` and `peer`. It is off by default.
+
+| Command | Effect |
+|---|---|
+| `impair.sh delay 100 10` | Adds 100 ms delay and 10 ms jitter in each direction. |
+| `impair.sh loss 5` | Drops 5 percent of the packets in each direction. |
+| `impair.sh down` | Brings the WAN link of the gateway down. |
+| `impair.sh up` | Brings the link up. The tunnel recovers by itself. |
+| `impair.sh clear` | Removes all rules and brings the link up. |
+| `impair.sh status` | Shows the active rules. |
+
+The rules use `tc netem` on the WAN interface of `gw` and `peer`. They affect the tunnel traffic only. They do not affect the camera network, the Frigate network, or Local mode. The camera containers have no `NET_ADMIN`.
 
 ## Nginx integration
 
-Not applicable when the application has no public domain. Bots and internal services skip this section.
-
-For a public application, the shared `nginx` service routes the domain to the container.
-
-Prerequisites:
-
-- You can change the infrastructure repository.
-
-1. Copy the three templates from `deploy/web-folders/nginx/templates/` to the infrastructure repository.
-2. Add the domain variables to the infrastructure `.env`.
-4. Test the configuration with `nginx -t` before each reload.
-
-WARNING: Never ignore the result of `nginx -t`. Never edit the templates of another application.
+Not applicable. The application is not public. It publishes no host port.
 
 ## SSL configuration
 
-Not applicable when the application has no public domain.
-
-Certificates come from the free ACME certificate authority through the shared certbot service. The site serves HTTP until the certificate exists, then it redirects to HTTPS.
-
-Prerequisites:
-
-- The domain points to the server.
-- Ports 80 and 443 are open.
-
-1. Run the certificate script of the infrastructure repository for the new site.
-2. Wait for nginx to detect the certificate. The default interval is 300 seconds.
-3. Open the domain in a browser and check the lock symbol.
-
-Certificates renew automatically. Check the certbot logs once a month.
+Not applicable. RTSP and HTTP use no TLS. The application is a test utility for a closed network.
 
 ## CI/CD
 
-The workflow `.github/workflows/ci-cd.yml` has four jobs: `quality`, `test`, `build` and `deploy`.
+The workflow `.github/workflows/ci-cd.yml` runs quality checks, unit tests, integration tests and an image build. It pushes no image and has no deploy job. The decision log records this decision.
 
-- Pull requests run `quality`, `test` and a build that does not push.
-- A push to `main` pushes the image and deploys it after the tests pass.
-- The `deploy` job uses the `production` environment. It never cancels a running deployment.
-
-Required GitHub secrets: `VPS_HOST`, `VPS_USER`, `VPS_PORT`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `VPS_WEB_FOLDERS_DIR`.
-
-The script `.github/scripts/deploy-web.sh` starts only the services of this application. It checks health and rolls back on failure.
+The stack tests and the VPN tests need Docker and do not run in the workflow.
 
 ## Updates
 
-Prerequisites:
+WARNING: Pull and build only on a test host. Do not use the option `-v` with `down`.
 
-- The new image tag exists in the registry.
+1. Pull the new code in the repository.
+2. Run `docker compose -f compose/local.yaml up -d --build`.
+3. Check the health with `docker compose -f compose/local.yaml ps`.
 
-WARNING: Back up the database before an update that includes a migration.
-
-1. Set the new tag in `.env`, for example `DAHUA_CAMERA_EMULATOR_IMAGE_TAG=sha-<commit>`.
-2. Pull the image: `docker compose pull`.
-3. Start only this application: `docker compose up -d --no-deps dahua-camera-emulator`.
-4. Check the health.
-
-The pipeline performs these steps on each push to `main`.
+The Dockerfile pins the base images. Change the MediaMTX version only in the `Dockerfile` and in the probe image name. Run all tests after a change.
 
 ## Health checks
 
-| Application type | Check |
+| Check | Meaning |
 |---|---|
-| Web application | `GET /health/live` has no dependencies. `GET /health/ready` checks the database. |
-| Bot | The heartbeat file is updated every 30 seconds. |
+| `/health/live` | The API process runs. |
+| `/health/ready` | The camera is online, and MediaMTX, both FFmpeg processes and the RTSP proxy run. |
 
-1. Show the container state: `docker compose ps`.
-2. Read the health status: `docker inspect --format '{{.State.Health.Status}}' <container>`.
-
-A container with the status `unhealthy` needs attention. See the Troubleshooting section.
+Docker runs the ready check every 10 seconds. Run `docker compose -f compose/local.yaml ps` to see the state. The ready check returns 503 during a simulated RTSP disconnect.
 
 ## Logs
 
-The application writes JSON lines to standard output. Docker rotates the files at 10 MB with 3 files.
-
-1. Show recent logs: `docker compose logs --tail 100 dahua-camera-emulator`.
-2. Follow the logs: `docker compose logs -f dahua-camera-emulator`.
-
-Each web request has a `request_id` field. The application hides secrets in logs.
+Run `docker compose -f compose/local.yaml logs camera-01`. The application writes JSON lines to the standard output. Docker rotates the logs at 10 MB with three files. The supervisor logs each child exit with the child name and the exit code.
 
 ## Monitoring
 
-- Watch the container health status.
-- Watch the disk usage of Docker volumes and logs.
-- Alert on repeated restarts: `docker inspect --format '{{.RestartCount}}' <container>`.
-
-Assumption: the project has no central monitoring system. Add one when the number of applications grows.
+The application has no metrics. Use the health state of the containers. Use the stack tests as an active check.
 
 ## Backup and restore
 
-Not applicable when the project has no database.
-
-Prerequisites:
-
-- The database container is running.
-- You have free disk space for the dump.
-
-WARNING: A restore replaces the data. Restore into a new database first and check it.
-
-To create a backup:
-
-1. Run `docker compose exec db pg_dump -U <role> -Fc <database> > backup.dump`.
-2. Copy the file to a second location.
-
-To restore a backup:
-
-1. Create an empty database.
-2. Run `docker compose exec -T db pg_restore -U <role> -d <database> < backup.dump`.
-3. Start the application and check the health.
-
-Test the restore at least once. Record the date in the decision log. A scheduled backup job is an open item of the platform.
+Not applicable. The application keeps no state. The JPEG images and the example env files are in Git.
 
 ## Recovery procedures
 
-WARNING: Do not delete volumes while you look for the cause of a failure.
+WARNING: Recreating a container drops its open streams.
 
-Prerequisites:
-
-- You know the last good image tag.
-
-1. Read the logs of the failed container.
-2. Fix the cause, for example a missing secret.
-3. Restart only this application: `docker compose restart dahua-camera-emulator`.
-4. If the data has damage, restore the last backup.
+| Failure | Action |
+|---|---|
+| FFmpeg or MediaMTX stops | The supervisor restarts it with a delay of 1 to 10 seconds. The stream returns by itself. |
+| The API stops | The container exits and Docker restarts it. |
+| A container stays unhealthy | Run `docker compose -f compose/local.yaml restart camera-01`. |
+| The VPN tunnel is down | Wait for recovery or restart the container `gw`. |
+| A VPN camera has no route | Run `lab/vpn/up.sh routes`. |
 
 ## Rollback
 
-Prerequisites:
+WARNING: Use rollback on the test host only.
 
-- The previous image tag is known. The pipeline keeps it in the infrastructure `.env`.
-
-WARNING: A rollback does not reverse database migrations. Check that the old version works with the current schema.
-
-1. Set the previous tag in `.env`.
-2. Pull the image: `docker compose pull dahua-camera-emulator`.
-3. Start it: `docker compose up -d --no-deps dahua-camera-emulator`.
-4. Check the health.
-
-The deployment script does this automatically when the new version fails its health check.
+1. Check out the previous version in the repository.
+2. Run `docker compose -f compose/local.yaml up -d --build`.
+3. Check that all services are healthy.
 
 ## Troubleshooting
 
-| Symptom | Likely cause | Action |
+| Symptom | Cause | What to do |
 |---|---|---|
-| Compose stops with `set ... in .env` | A required secret is missing. | Add it to `.env`. |
-| The container restarts in a loop | Invalid settings or a weak production secret. | Read the logs. Fix the value. |
-| The status is `unhealthy` | The application cannot reach a dependency. | Check the database and the network. |
-| The bot does not answer | The user ID is not allowed, or two pollers use one token. | Check `ALLOWED_USER_IDS`. Stop the other poller. |
-| A migration failed | The schema does not match. | Read the migration logs. Restore a backup if needed. |
+| A container fails at start and the log names a field | The env file has a wrong value. | Correct the value and recreate the camera. |
+| Pull from `ghcr.io` fails with 403 | An old registry login is in the Docker configuration. | Log out with `docker logout ghcr.io`, or use a clean Docker configuration. |
+| Build fails because the disk is full | The Docker host has no free space. | Remove unused images that you own, or enlarge the disk. |
+| `bind: address already in use` for the network | Another network uses `10.20.0.0/24`. | Stop the other stack, or change the range in both files. |
+| The host cannot reach `10.20.0.101` | The host is macOS and runs Docker in a virtual machine. | Use a probe container on the network. |
+| RTSP shows 401 with the right password | The URL has special characters in the password. | Percent-encode the password in the URL. |
+| RTSP shows 461 | The video system uses UDP. | Set the transport to TCP. |
+| The stream stops every few minutes | `RTSP_DISCONNECT_INTERVAL` is set. | Set it to 0. |
+| VPN mode: ping fails | The tunnel is down or a camera has no route. | Check `swanctl --list-sas` and run `lab/vpn/up.sh routes`. |
+| VPN mode: no IPsec in the kernel | The kernel has no XFRM support. | Use a Linux host or virtual machine with IPsec support. |
+| ONVIF reports the wrong address | `NETWORK_MODE` does not match the mode. | Set `NETWORK_MODE` and recreate the camera. |
+
+## Frigate integration
+
+The file `frigate/config.example.yaml` has four cameras for Frigate 0.18.3. The main stream has the role `record`. The substream has the role `detect`.
+
+1. Attach Frigate to the camera network at `10.20.0.10`.
+2. Set `FRIGATE_RTSP_USER=admin` and `FRIGATE_RTSP_PASSWORD` for Frigate.
+3. Copy the cameras section into the Frigate configuration.
+
+The configuration is not validated against the Frigate 0.18.3 schema. The test host had too little free disk space to pull the Frigate image. To validate, pull `ghcr.io/blakeblackshear/frigate:0.18.3` on a host with enough space and run the Frigate configuration check from that image against the file. Then record the result in the decision log.
+
+The video is static. Motion events do not occur. See the extension plan in `05-motion-testing-extension.md` for later work.
 
 ## Topics owned by other documents
 
-- Using the application: see the [user guide](user-guide.md).
-- Changing the code, tests and Git rules: see the [contribution guide](contribution-guide.md).
+- How to use the streams, ONVIF and CGI: see the [user guide](user-guide.md).
+- Code structure, tests and changes: see the [contribution guide](contribution-guide.md).
 - Terms: see the [glossary](glossary.md).
