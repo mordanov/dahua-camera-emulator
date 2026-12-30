@@ -49,7 +49,7 @@ def ping_ok(count: int = 2, wait: int = 2) -> bool:
 def probe(pw: str | None = None, subtype: int = 0) -> subprocess.CompletedProcess[str]:
     url = f"rtsp://admin:{pw or password()}@{CAM}:554/cam/realmonitor?channel=1&subtype={subtype}"
     return sim(
-        "ffprobe", "-v", "error", "-rtsp_transport", "tcp", "-select_streams", "v:0",
+        "ffprobe", "-v", "error", "-rtsp_transport", "tcp", "-timeout", "8000000", "-select_streams", "v:0",
         "-show_entries", "stream=width,height", "-of", "csv=p=0", url,
     )  # fmt: skip
 
@@ -141,4 +141,11 @@ def test_gateway_disconnect_and_recovery() -> None:
         recovered = ping_ok(1, 2)
         time.sleep(2)
     assert recovered, "tunnel did not recover within 90 s"
-    assert probe().stdout.strip().endswith("1920,1080")
+    # Ping is back, but a new RTSP session may need a few tries while the SA settles.
+    for _ in range(6):
+        result = probe()
+        if result.stdout.strip().endswith("1920,1080"):
+            return
+        time.sleep(3)
+    sas = compose("exec", "-T", "gw", "swanctl", "--list-sas").stdout
+    pytest.fail(f"no stream after recovery. last stderr: {result.stderr!r}\nSAs:\n{sas}")
