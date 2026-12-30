@@ -1,6 +1,6 @@
 name: ci
 
-# Test utility: there is no deploy job on purpose (decision D-E1 in docs/decision-log.md).
+# Test utility: tests only. There is no deploy job and no image push on purpose (D-E1).
 on:
   push:
     branches: [main]
@@ -64,3 +64,56 @@ jobs:
           tags: dahua-camera-emulator:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [quality, test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: scripts/init-env.sh
+      - name: Start Local mode
+        run: docker compose -f compose/local.yaml up -d --build
+      - name: Wait for healthy cameras
+        run: |
+          for _ in $(seq 1 30); do
+            [ "$(docker compose -f compose/local.yaml ps --format '{{.Health}}' | grep -c healthy)" = 4 ] && exit 0
+            sleep 5
+          done
+          docker compose -f compose/local.yaml ps
+          exit 1
+      - name: Stack tests
+        run: uv run pytest -m stack --no-cov
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f compose/local.yaml logs --tail 100
+      - name: Stop
+        if: always()
+        run: docker compose -f compose/local.yaml down
+
+  vpn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [quality, test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Start VPN lab
+        run: lab/vpn/up.sh up && sleep 40
+      - name: VPN tests
+        run: VPN_LAB=1 uv run pytest -m vpn --no-cov
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f lab/vpn/compose.yaml --env-file lab/vpn/.env logs --tail 100
+      - name: Stop
+        if: always()
+        run: lab/vpn/up.sh down

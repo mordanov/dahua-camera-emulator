@@ -167,9 +167,9 @@ Not applicable. RTSP and HTTP use no TLS. The application is a test utility for 
 
 ## CI/CD
 
-The workflow `.github/workflows/ci-cd.yml` runs quality checks, unit tests, integration tests and an image build. It pushes no image and has no deploy job. The decision log records this decision.
+The workflow `.github/workflows/ci-cd.yml` only tests. It has five jobs: quality checks, unit and integration tests, an image build, the stack tests in Local mode, and the VPN tests in the VPN lab. It pushes no image and deploys nothing. The application runs on a local host only. The decision log records this decision.
 
-The stack tests and the VPN tests need Docker and do not run in the workflow.
+The stack job and the VPN job run on GitHub runners with Docker. Both passed on a local Colima host. They have not run on a GitHub runner yet.
 
 ## Updates
 

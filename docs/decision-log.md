@@ -17,4 +17,4 @@ Record each decision that changes a rule, a tool or the architecture. Do not rev
 | 2026-12-29 | D-E10: The Frigate example passes `FrigateConfig.parse_yaml` of the 0.18.3 image (schema only). Frigate has not run against the cameras. | The first attempt waited for disk space. After the owner cleared Colima, the image was pulled, the check ran, and the image was removed. |
 | 2026-12-29 | D-E11: ONVIF accepts HTTP Digest/Basic and WS-Security UsernameToken. GetSystemDateAndTime needs no login. | Many ONVIF libraries use WS-Security. The open clock call is an ONVIF convention. |
 | 2026-12-29 | D-E12: All four cameras share one random password, created by `scripts/init-env.sh`. | This matches a real site where Frigate uses one RTSP user. |
-
+| 2026-12-30 | D-E13: CI runs the stack tests and the VPN tests as jobs. CI still deploys nothing. The application runs on a local host only. | The owner wants no VPS deployment. Tests catch regressions in the Docker setup. |
