@@ -66,7 +66,7 @@ class Settings(BaseSettings):
     sub_codec: Codec = "h264"
 
     image_path: Path
-    image_mode: Literal["static"] = "static"
+    image_mode: Literal["static", "motion_demo"] = "static"
 
     rtsp_enabled: bool = True
     onvif_enabled: bool = True

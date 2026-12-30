@@ -28,6 +28,15 @@ def test_ffmpeg_main_uses_configured_values() -> None:
     assert cmd[-1] == "rtsp://127.0.0.1:8554/cam/main"
 
 
+def test_ffmpeg_motion_demo_moves_a_rectangle(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("IMAGE_MODE", "motion_demo")
+    cmd = ffmpeg_cmd(Settings(_env_file=None), "sub")
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert "scale=640:360" in graph
+    assert "overlay=x='mod(t,30)*640/8'" in graph
+    assert "color=c=red:s=80x90:r=5" in cmd
+
+
 def test_ffmpeg_sub_h265(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SUB_CODEC", "h265")
     cmd = ffmpeg_cmd(Settings(_env_file=None), "sub")

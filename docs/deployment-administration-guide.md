@@ -74,7 +74,7 @@ Each camera reads its own file `compose/env/camera-0N.env`. The file `.env.examp
 | `HTTP_AUTH` | `digest` | `digest`, or `basic` as an explicit test mode. |
 | `MAIN_WIDTH`, `MAIN_HEIGHT`, `MAIN_FPS`, `MAIN_BITRATE`, `MAIN_CODEC` | 1920, 1080, 15, 2048, `h264` | Main stream. Size must be even. Bit rate in kbit/s. |
 | `SUB_WIDTH`, `SUB_HEIGHT`, `SUB_FPS`, `SUB_BITRATE`, `SUB_CODEC` | 640, 360, 5, 512, `h264` | Substream. |
-| `IMAGE_PATH`, `IMAGE_MODE` | none, `static` | The JPEG file. Only `static` exists. |
+| `IMAGE_PATH`, `IMAGE_MODE` | none, `static` | The JPEG file. `static` shows it unchanged. `motion_demo` adds a red rectangle that crosses the frame for 8 s of every 30 s, to test Frigate motion detection. |
 | `RTSP_ENABLED`, `ONVIF_ENABLED`, `CGI_ENABLED` | `true` | Switch one interface off. A disabled ONVIF or CGI returns 404. |
 | `CAMERA_ONLINE` | `true` | With `false`, ONVIF and CGI return 503 and the health check fails. |
 | `RTSP_DISCONNECT_INTERVAL`, `RTSP_DISCONNECT_DURATION` | 0, 0 | Every interval seconds, RTSP drops all sessions for the duration seconds. 0 switches it off. |
